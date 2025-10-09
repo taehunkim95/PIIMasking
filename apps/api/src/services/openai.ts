@@ -36,14 +36,14 @@ const MaskedDataJsonSchema = {
   additionalProperties: false
 } as const;
 
-// Authorization 헤더 생성
-function createAuthHeader(): string | null {
+// Authorization 헤더 생성 (커스텀 API 사용 여부도 반환)
+function createAuthHeader(): { authHeader: string | null; isCustomApi: boolean } {
   const apiKey = process.env.OPENAI_API_KEY;
   const systemCode = process.env.GPT_SYSTEM_CODE;
   const companyCode = process.env.GPT_COMPANY_CODE;
 
   if (!apiKey || apiKey.trim() === '') {
-    return null;
+    return { authHeader: null, isCustomApi: false };
   }
 
   // 커스텀 GPT API 방식: systemCode와 companyCode가 있으면 base64 인코딩
@@ -57,29 +57,31 @@ function createAuthHeader(): string | null {
     const jsonString = JSON.stringify(authJson);
     const base64Encoded = Buffer.from(jsonString).toString('base64');
 
-    return `Bearer ${base64Encoded}`;
+    return { authHeader: `Bearer ${base64Encoded}`, isCustomApi: true };
   }
 
   // 표준 OpenAI API 방식: 평문 API 키
-  return `Bearer ${apiKey}`;
+  return { authHeader: `Bearer ${apiKey}`, isCustomApi: false };
 }
 
 // Axios 인스턴스 생성
-function createGptClient(): AxiosInstance | null {
+function createGptClient(): { client: AxiosInstance; isCustomApi: boolean } | null {
   const apiUrl = process.env.GPT_API_URL || 'https://api.openai.com/v1/chat/completions';
-  const authHeader = createAuthHeader();
+  const { authHeader, isCustomApi } = createAuthHeader();
 
   if (!authHeader) {
     return null;
   }
 
-  return axios.create({
+  const client = axios.create({
     baseURL: apiUrl,
     headers: {
       'Content-Type': 'application/json',
       'Authorization': authHeader,
     },
   });
+
+  return { client, isCustomApi };
 }
 
 export async function generateMockData(
@@ -87,15 +89,17 @@ export async function generateMockData(
   description: string,
   originalValues: string[]
 ): Promise<string[]> {
-  const gptClient = createGptClient();
+  const gptClientInfo = createGptClient();
 
   const count = originalValues.length;
 
-  if (!gptClient) {
+  if (!gptClientInfo) {
     console.warn('⚠️  OpenAI API 키가 설정되지 않았습니다. 더미 데이터를 사용합니다.');
     console.warn('   API 키를 설정하려면: apps/api/.env 파일에 OPENAI_API_KEY를 추가하세요.');
     return generateDummyData(dataType, count);
   }
+
+  const { client: gptClient, isCustomApi } = gptClientInfo;
 
   console.log(`🤖 OpenAI GPT를 사용하여 ${count}개의 ${dataType} 데이터 마스킹 중...`);
   console.log(`\n📝 원본 데이터:`);
@@ -162,13 +166,15 @@ ${originalDataList}
 
     const response = await gptClient.post<GptResponse | string>('', requestBody);
 
-    // 커스텀 GPT API의 경우 response.data가 직접 문자열일 수 있음
+    // 커스텀 API 여부에 따라 응답 파싱 방식 결정
     let content = '';
-    if (typeof response.data === 'string') {
-      content = response.data;
+    if (isCustomApi) {
+      // 커스텀 GPT API: response.data가 직접 문자열
+      content = typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
       console.log('📦 커스텀 GPT API 응답 (문자열 형식)');
     } else {
-      content = response.data.choices?.[0]?.message?.content || '';
+      // 표준 OpenAI API: response.data.choices[0].message.content
+      content = (response.data as GptResponse).choices?.[0]?.message?.content || '';
       console.log('📦 표준 OpenAI API 응답 (JSON 형식)');
     }
 
