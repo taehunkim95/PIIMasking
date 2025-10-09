@@ -123,7 +123,7 @@ ${originalDataList}
       model: 'gpt-4o',
       messages,
       temperature: 0.8,
-      max_tokens: 1000,
+      // max_tokens: 1000,
     };
 
     const response = await gptClient.post<GptResponse | string>('', requestBody);
