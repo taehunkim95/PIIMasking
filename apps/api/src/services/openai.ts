@@ -1,5 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import { DataType } from '@pii-masking/shared';
+import { z } from 'zod';
 
 interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -13,6 +14,27 @@ interface GptResponse {
     };
   }>;
 }
+
+// Zod 스키마 정의
+const MaskedDataSchema = z.object({
+  masked_values: z.array(z.string()).describe('마스킹된 데이터 배열')
+});
+
+// OpenAI Structured Outputs용 JSON Schema (수동 정의)
+const MaskedDataJsonSchema = {
+  type: 'object',
+  properties: {
+    masked_values: {
+      type: 'array',
+      items: {
+        type: 'string'
+      },
+      description: '마스킹된 데이터 배열'
+    }
+  },
+  required: ['masked_values'],
+  additionalProperties: false
+} as const;
 
 // Authorization 헤더 생성
 function createAuthHeader(): string | null {
@@ -105,8 +127,10 @@ ${originalDataList}
 지침: "사람 이름만 가명처리"
 결과: "김철수가 오늘 저녁에 김치찌개를 먹었습니다"
 
-**출력 형식 (반드시 JSON 배열로만 응답, 다른 설명 없이):**
-["첫번째 마스킹 결과", "두번째 마스킹 결과", "세번째 마스킹 결과"]`;
+**출력 형식 (반드시 다음 JSON 구조로만 응답):**
+{
+  "masked_values": ["첫번째 마스킹 결과", "두번째 마스킹 결과", "세번째 마스킹 결과"]
+}`;
 
     const messages: ChatMessage[] = [
       {
@@ -124,7 +148,17 @@ ${originalDataList}
       messages,
       temperature: 0.8,
       // max_tokens: 1000,
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: 'masked_data_response',
+          schema: MaskedDataJsonSchema,
+          strict: true
+        }
+      }
     };
+
+    console.log('\n📋 사용된 JSON Schema:', JSON.stringify(MaskedDataJsonSchema, null, 2));
 
     const response = await gptClient.post<GptResponse | string>('', requestBody);
 
@@ -142,31 +176,34 @@ ${originalDataList}
     console.log(content.substring(0, 500));
     console.log(`\n📏 전체 응답 길이: ${content.length}자`);
 
-    // JSON 파싱 시도
+    // Zod로 검증 및 파싱
     let lines: string[] = [];
     try {
-      // JSON 코드 블록 제거 (```json ... ``` 형식일 경우)
-      let jsonContent = content.trim();
-      if (jsonContent.startsWith('```')) {
-        jsonContent = jsonContent.replace(/^```json?\s*\n?/i, '').replace(/\n?```\s*$/i, '');
-      }
-
-      const parsed = JSON.parse(jsonContent);
-      if (Array.isArray(parsed)) {
-        lines = parsed;
-        console.log(`📊 JSON 파싱 성공: ${lines.length}개 항목 추출`);
-      } else {
-        throw new Error('응답이 배열 형식이 아닙니다');
-      }
+      const parsed = JSON.parse(content);
+      const validated = MaskedDataSchema.parse(parsed);
+      lines = validated.masked_values;
+      console.log(`✅ Zod 검증 성공: ${lines.length}개 항목 추출`);
     } catch (parseError) {
-      console.warn('⚠️  JSON 파싱 실패, 줄바꿈 기반 파싱으로 전환');
-      console.warn('   파싱 오류:', (parseError as Error).message);
-      // 폴백: 기존 줄바꿈 방식
-      lines = content
-        .split('\n')
-        .map(line => line.trim())
-        .filter(line => line.length > 0);
-      console.log(`📊 폴백 파싱 결과: ${lines.length}개 라인 추출`);
+      console.warn('⚠️  Zod 검증 실패, 폴백 파싱 시도');
+      console.warn('   검증 오류:', (parseError as Error).message);
+
+      // 폴백 1: 배열 형식 시도
+      try {
+        const parsed = JSON.parse(content);
+        if (Array.isArray(parsed)) {
+          lines = parsed;
+          console.log(`📊 배열 형식 파싱 성공: ${lines.length}개 항목`);
+        } else {
+          throw new Error('배열 형식이 아님');
+        }
+      } catch {
+        // 폴백 2: 줄바꿈 방식
+        lines = content
+          .split('\n')
+          .map(line => line.trim())
+          .filter(line => line.length > 0);
+        console.log(`📊 줄바꿈 파싱 결과: ${lines.length}개 라인`);
+      }
     }
 
     console.log(`✅ OpenAI가 ${lines.length}개의 데이터를 생성했습니다.`);
@@ -189,9 +226,12 @@ ${originalDataList}
     console.error('❌ OpenAI API 오류:', error);
     if (axios.isAxiosError(error)) {
       console.error('   상태 코드:', error.response?.status);
-      console.error('   응답 데이터:', error.response?.data);
+      console.error('   응답 데이터:', JSON.stringify(error.response?.data, null, 2));
+      console.error('   요청 URL:', error.config?.url);
+      console.error('   요청 헤더:', JSON.stringify(error.config?.headers, null, 2));
     } else if (error instanceof Error) {
       console.error('   오류 메시지:', error.message);
+      console.error('   스택 트레이스:', error.stack);
     }
     console.warn('   더미 데이터로 대체합니다.');
     // 오류 발생 시 더미 데이터 반환
