@@ -98,22 +98,20 @@ ${originalDataList}
 3. 원본 데이터의 구조, 형식, 순서를 그대로 유지하세요
 4. 변경하는 부분은 실제 같지만 완전히 가짜인 값으로 교체하세요
 5. **매우 중요**: 같은 원본 값은 항상 같은 가짜 값으로 일관되게 매핑하세요 (예: 원본에서 "김민준"이 여러 번 나오면, 모두 동일한 가명으로 변경)
-6. ${count}개의 결과를 각 줄에 하나씩, 번호 없이 출력하세요
+6. 반드시 JSON 배열 형식으로 ${count}개의 결과를 반환하세요
 
 예시:
 원본: "양승우가 오늘 저녁에 김치찌개를 먹었습니다"
 지침: "사람 이름만 가명처리"
 결과: "김철수가 오늘 저녁에 김치찌개를 먹었습니다"
 
-출력 형식 (번호 없이, 순수 데이터만):
-첫번째 마스킹 결과
-두번째 마스킹 결과
-세번째 마스킹 결과`;
+**출력 형식 (반드시 JSON 배열로만 응답, 다른 설명 없이):**
+["첫번째 마스킹 결과", "두번째 마스킹 결과", "세번째 마스킹 결과"]`;
 
     const messages: ChatMessage[] = [
       {
         role: 'system',
-        content: '당신은 개인정보 마스킹 전문가입니다. 원본 데이터에서 지침에 명시된 개인정보 부분만 정확히 찾아 가명으로 교체하고, 나머지는 일절 변경하지 않습니다.',
+        content: '당신은 개인정보 마스킹 전문가입니다. 원본 데이터에서 지침에 명시된 개인정보 부분만 정확히 찾아 가명으로 교체하고, 나머지는 일절 변경하지 않습니다. 반드시 JSON 배열 형식으로만 응답합니다.',
       },
       {
         role: 'user',
@@ -140,10 +138,36 @@ ${originalDataList}
       console.log('📦 표준 OpenAI API 응답 (JSON 형식)');
     }
 
-    const lines = content
-      .split('\n')
-      .map(line => line.trim())
-      .filter(line => line.length > 0);
+    console.log('\n🔍 원본 응답 (처음 500자):');
+    console.log(content.substring(0, 500));
+    console.log(`\n📏 전체 응답 길이: ${content.length}자`);
+
+    // JSON 파싱 시도
+    let lines: string[] = [];
+    try {
+      // JSON 코드 블록 제거 (```json ... ``` 형식일 경우)
+      let jsonContent = content.trim();
+      if (jsonContent.startsWith('```')) {
+        jsonContent = jsonContent.replace(/^```json?\s*\n?/i, '').replace(/\n?```\s*$/i, '');
+      }
+
+      const parsed = JSON.parse(jsonContent);
+      if (Array.isArray(parsed)) {
+        lines = parsed;
+        console.log(`📊 JSON 파싱 성공: ${lines.length}개 항목 추출`);
+      } else {
+        throw new Error('응답이 배열 형식이 아닙니다');
+      }
+    } catch (parseError) {
+      console.warn('⚠️  JSON 파싱 실패, 줄바꿈 기반 파싱으로 전환');
+      console.warn('   파싱 오류:', (parseError as Error).message);
+      // 폴백: 기존 줄바꿈 방식
+      lines = content
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line.length > 0);
+      console.log(`📊 폴백 파싱 결과: ${lines.length}개 라인 추출`);
+    }
 
     console.log(`✅ OpenAI가 ${lines.length}개의 데이터를 생성했습니다.`);
     console.log(`\n🎭 마스킹된 데이터:`);
