@@ -128,9 +128,18 @@ ${originalDataList}
       max_tokens: 1000,
     };
 
-    const response = await gptClient.post<GptResponse>('', requestBody);
+    const response = await gptClient.post<GptResponse | string>('', requestBody);
 
-    const content = response.data.choices?.[0]?.message?.content || '';
+    // 커스텀 GPT API의 경우 response.data가 직접 문자열일 수 있음
+    let content = '';
+    if (typeof response.data === 'string') {
+      content = response.data;
+      console.log('📦 커스텀 GPT API 응답 (문자열 형식)');
+    } else {
+      content = response.data.choices?.[0]?.message?.content || '';
+      console.log('📦 표준 OpenAI API 응답 (JSON 형식)');
+    }
+
     const lines = content
       .split('\n')
       .map(line => line.trim())
