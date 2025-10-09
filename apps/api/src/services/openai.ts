@@ -1,18 +1,73 @@
-import OpenAI from 'openai';
+import axios, { AxiosInstance } from 'axios';
 import { DataType } from '@pii-masking/shared';
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY || '',
-});
+interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+interface GptResponse {
+  choices?: Array<{
+    message?: {
+      content?: string;
+    };
+  }>;
+}
+
+// Authorization 헤더 생성
+function createAuthHeader(): string | null {
+  const apiKey = process.env.OPENAI_API_KEY;
+  const systemCode = process.env.GPT_SYSTEM_CODE;
+  const companyCode = process.env.GPT_COMPANY_CODE;
+
+  if (!apiKey || apiKey.trim() === '') {
+    return null;
+  }
+
+  // 커스텀 GPT API 방식: systemCode와 companyCode가 있으면 base64 인코딩
+  if (systemCode && companyCode) {
+    const authJson = {
+      apiKey,
+      systemCode,
+      companyCode,
+    };
+
+    const jsonString = JSON.stringify(authJson);
+    const base64Encoded = Buffer.from(jsonString).toString('base64');
+
+    return `Bearer ${base64Encoded}`;
+  }
+
+  // 표준 OpenAI API 방식: 평문 API 키
+  return `Bearer ${apiKey}`;
+}
+
+// Axios 인스턴스 생성
+function createGptClient(): AxiosInstance | null {
+  const apiUrl = process.env.GPT_API_URL || 'https://api.openai.com/v1/chat/completions';
+  const authHeader = createAuthHeader();
+
+  if (!authHeader) {
+    return null;
+  }
+
+  return axios.create({
+    baseURL: apiUrl,
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': authHeader,
+    },
+  });
+}
 
 export async function generateMockData(
   dataType: DataType,
   description: string,
   count: number
 ): Promise<string[]> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  
-  if (!apiKey || apiKey.trim() === '') {
+  const gptClient = createGptClient();
+
+  if (!gptClient) {
     console.warn('⚠️  OpenAI API 키가 설정되지 않았습니다. 더미 데이터를 사용합니다.');
     console.warn('   API 키를 설정하려면: apps/api/.env 파일에 OPENAI_API_KEY를 추가하세요.');
     return generateDummyData(dataType, count);
@@ -24,34 +79,38 @@ export async function generateMockData(
     const prompt = `다음 조건에 맞는 가짜 데이터를 ${count}개 생성해주세요:
 - 데이터 타입: ${dataType}
 - 설명: ${description}
-- 요구사항: 
+- 요구사항:
   * 실제 같지만 완전히 가짜인 데이터
   * 각 데이터는 줄바꿈으로 구분
   * 추가 설명이나 번호 없이 순수 데이터만
   * 한국어 데이터 (이름, 주소 등)
-  
+
 예시 형식:
 홍길동
 김철수
 이영희`;
 
-    const response = await openai.chat.completions.create({
+    const messages: ChatMessage[] = [
+      {
+        role: 'system',
+        content: '당신은 테스트용 가짜 데이터를 생성하는 전문가입니다. 실제 같지만 완전히 가짜인 데이터를 생성합니다.',
+      },
+      {
+        role: 'user',
+        content: prompt,
+      },
+    ];
+
+    const requestBody = {
       model: 'gpt-3.5-turbo',
-      messages: [
-        {
-          role: 'system',
-          content: '당신은 테스트용 가짜 데이터를 생성하는 전문가입니다. 실제 같지만 완전히 가짜인 데이터를 생성합니다.',
-        },
-        {
-          role: 'user',
-          content: prompt,
-        },
-      ],
+      messages,
       temperature: 0.8,
       max_tokens: 1000,
-    });
+    };
 
-    const content = response.choices[0]?.message?.content || '';
+    const response = await gptClient.post<GptResponse>('', requestBody);
+
+    const content = response.data.choices?.[0]?.message?.content || '';
     const lines = content
       .split('\n')
       .map(line => line.trim())
@@ -71,7 +130,10 @@ export async function generateMockData(
     return lines.slice(0, count);
   } catch (error) {
     console.error('❌ OpenAI API 오류:', error);
-    if (error instanceof Error) {
+    if (axios.isAxiosError(error)) {
+      console.error('   상태 코드:', error.response?.status);
+      console.error('   응답 데이터:', error.response?.data);
+    } else if (error instanceof Error) {
       console.error('   오류 메시지:', error.message);
     }
     console.warn('   더미 데이터로 대체합니다.');
