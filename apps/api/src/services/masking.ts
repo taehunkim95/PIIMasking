@@ -19,19 +19,19 @@ export async function maskColumn(
     throw new Error('컬럼을 찾을 수 없습니다');
   }
 
-  // 원본 데이터 추출 (중복 제거)
-  const originalValues = Array.from(
-    new Set(table.rows.map((row: Record<string, any>) => row[columnName]))
-  ).filter(Boolean);
+  // 원본 데이터 추출 (중복 제거 안 함)
+  const originalValues = table.rows
+    .map((row: Record<string, any>) => row[columnName])
+    .filter(Boolean);
 
   // 가짜 데이터 생성 (AI 사용 여부에 따라)
   console.log(`\n📊 마스킹 요청: 컬럼="${columnName}", 타입=${dataType}, AI사용=${useAI}`);
   console.log(`   원본 데이터 개수: ${originalValues.length}개`);
-  
+
   const maskedValues = useAI
-    ? await generateMockData(dataType, description, originalValues.length)
+    ? await generateMockData(dataType, description, originalValues)
     : generateDummyDataDirect(dataType, originalValues.length);
-  
+
   console.log(`   마스킹된 데이터 생성 완료\n`);
 
   // 매핑 테이블 생성

@@ -63,9 +63,11 @@ function createGptClient(): AxiosInstance | null {
 export async function generateMockData(
   dataType: DataType,
   description: string,
-  count: number
+  originalValues: string[]
 ): Promise<string[]> {
   const gptClient = createGptClient();
+
+  const count = originalValues.length;
 
   if (!gptClient) {
     console.warn('⚠️  OpenAI API 키가 설정되지 않았습니다. 더미 데이터를 사용합니다.');
@@ -73,27 +75,45 @@ export async function generateMockData(
     return generateDummyData(dataType, count);
   }
 
-  console.log(`🤖 OpenAI GPT를 사용하여 ${count}개의 ${dataType} 데이터 생성 중...`);
+  console.log(`🤖 OpenAI GPT를 사용하여 ${count}개의 ${dataType} 데이터 마스킹 중...`);
+  console.log(`\n📝 원본 데이터:`);
+  originalValues.forEach((val, idx) => {
+    console.log(`   [${idx + 1}] ${val}`);
+  });
 
   try {
-    const prompt = `다음 조건에 맞는 가짜 데이터를 ${count}개 생성해주세요:
-- 데이터 타입: ${dataType}
-- 설명: ${description}
-- 요구사항:
-  * 실제 같지만 완전히 가짜인 데이터
-  * 각 데이터는 줄바꿈으로 구분
-  * 추가 설명이나 번호 없이 순수 데이터만
-  * 한국어 데이터 (이름, 주소 등)
+    const originalDataList = originalValues.map((val, idx) => `${idx + 1}. ${val}`).join('\n');
 
-예시 형식:
-홍길동
-김철수
-이영희`;
+    const prompt = `다음은 개인정보가 포함된 원본 데이터입니다. 각 데이터를 마스킹해주세요.
+
+데이터 타입: ${dataType}
+마스킹 지침: ${description}
+
+원본 데이터:
+${originalDataList}
+
+중요한 규칙:
+1. 마스킹 지침에 명시된 부분만 정확히 변경하세요
+2. 지침에서 언급하지 않은 모든 내용은 절대 변경하지 마세요
+3. 원본 데이터의 구조, 형식, 순서를 그대로 유지하세요
+4. 변경하는 부분은 실제 같지만 완전히 가짜인 값으로 교체하세요
+5. **매우 중요**: 같은 원본 값은 항상 같은 가짜 값으로 일관되게 매핑하세요 (예: 원본에서 "김민준"이 여러 번 나오면, 모두 동일한 가명으로 변경)
+6. ${count}개의 결과를 각 줄에 하나씩, 번호 없이 출력하세요
+
+예시:
+원본: "양승우가 오늘 저녁에 김치찌개를 먹었습니다"
+지침: "사람 이름만 가명처리"
+결과: "김철수가 오늘 저녁에 김치찌개를 먹었습니다"
+
+출력 형식 (번호 없이, 순수 데이터만):
+첫번째 마스킹 결과
+두번째 마스킹 결과
+세번째 마스킹 결과`;
 
     const messages: ChatMessage[] = [
       {
         role: 'system',
-        content: '당신은 테스트용 가짜 데이터를 생성하는 전문가입니다. 실제 같지만 완전히 가짜인 데이터를 생성합니다.',
+        content: '당신은 개인정보 마스킹 전문가입니다. 원본 데이터에서 지침에 명시된 개인정보 부분만 정확히 찾아 가명으로 교체하고, 나머지는 일절 변경하지 않습니다.',
       },
       {
         role: 'user',
@@ -117,6 +137,10 @@ export async function generateMockData(
       .filter(line => line.length > 0);
 
     console.log(`✅ OpenAI가 ${lines.length}개의 데이터를 생성했습니다.`);
+    console.log(`\n🎭 마스킹된 데이터:`);
+    lines.forEach((val, idx) => {
+      console.log(`   [${idx + 1}] ${val}`);
+    });
 
     // 요청한 개수만큼 반환
     if (lines.length < count) {
