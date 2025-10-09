@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { DataTable, DataType } from '@pii-masking/shared';
+import { DataTable } from '@pii-masking/shared';
 import { getTable, downloadTableCSV } from '../api/client';
 import ColumnInspector from '../components/ColumnInspector';
 import './TableView.css';

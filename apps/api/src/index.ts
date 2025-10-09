@@ -14,7 +14,7 @@ app.use(express.json({ limit: '50mb' }))
 app.use(express.urlencoded({ extended: true, limit: '50mb' }))
 
 // 라우트
-app.get('/api/health', (req: Request, res: Response) => {
+app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
     status: 'success',
     message: 'API 서버가 정상적으로 작동 중입니다! 🚀',
@@ -22,7 +22,7 @@ app.get('/api/health', (req: Request, res: Response) => {
   })
 })
 
-app.get('/api', (req: Request, res: Response) => {
+app.get('/api', (_req: Request, res: Response) => {
   res.json({
     message: 'PII Masking API 서버에 오신 것을 환영합니다',
     version: '1.0.0',
@@ -35,7 +35,7 @@ app.use('/api/masking', maskingRouter)
 app.use('/api/config', configRouter)
 
 // 404 핸들러
-app.use((req: Request, res: Response) => {
+app.use((_req: Request, res: Response) => {
   res.status(404).json({
     status: 'error',
     message: '요청하신 리소스를 찾을 수 없습니다',
@@ -43,7 +43,7 @@ app.use((req: Request, res: Response) => {
 })
 
 // 에러 핸들러
-app.use((err: Error, req: Request, res: Response) => {
+app.use((err: Error, _req: Request, res: Response) => {
   console.error('에러 발생:', err)
   res.status(500).json({
     status: 'error',

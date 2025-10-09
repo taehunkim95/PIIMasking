@@ -21,7 +21,7 @@ export async function maskColumn(
 
   // 원본 데이터 추출 (중복 제거)
   const originalValues = Array.from(
-    new Set(table.rows.map((row) => row[columnName]))
+    new Set(table.rows.map((row: Record<string, any>) => row[columnName]))
   ).filter(Boolean);
 
   // 가짜 데이터 생성 (AI 사용 여부에 따라)
@@ -53,8 +53,8 @@ export async function maskColumn(
   storage.saveMappingTable(mappingTable);
 
   // 데이터 마스킹 적용
-  const mappingMap = new Map(mappings.map((m) => [m.original, m.masked]));
-  const maskedRows = table.rows.map((row) => ({
+  const mappingMap = new Map(mappings.map((m: { original: any; masked: any }) => [m.original, m.masked]));
+  const maskedRows = table.rows.map((row: Record<string, any>) => ({
     ...row,
     [columnName]: mappingMap.get(row[columnName]) || row[columnName],
   }));
@@ -98,10 +98,10 @@ export function unmaskColumn(
 
   // 역매핑 (마스킹된 값 -> 원본 값)
   const reverseMappingMap = new Map(
-    mappingTable.mappings.map((m) => [m.masked, m.original])
+    mappingTable.mappings.map((m: { original: any; masked: any }) => [m.masked, m.original])
   );
 
-  const unmaskedRows = table.rows.map((row) => ({
+  const unmaskedRows = table.rows.map((row: Record<string, any>) => ({
     ...row,
     [columnName]: reverseMappingMap.get(row[columnName]) || row[columnName],
   }));

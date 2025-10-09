@@ -11,10 +11,10 @@ import {
 import { parseCSV, generateCSV } from '../utils/csv';
 import { storage } from '../services/storage';
 
-const router = Router();
+const router: Router = Router();
 
 // 모든 테이블 조회
-router.get('/', (req: Request, res: Response) => {
+router.get('/', (_req: Request, res: Response) => {
   try {
     const tables = storage.getAllTables();
     const response: GetTablesResponse = {
@@ -32,7 +32,7 @@ router.get('/', (req: Request, res: Response) => {
 });
 
 // 특정 테이블 조회
-router.get('/:id', (req: Request, res: Response) => {
+router.get('/:id', (req: Request, res: Response): void => {
   try {
     const table = storage.getTable(req.params.id);
     if (!table) {
@@ -40,7 +40,8 @@ router.get('/:id', (req: Request, res: Response) => {
         success: false,
         error: '테이블을 찾을 수 없습니다',
       };
-      return res.status(404).json(response);
+      res.status(404).json(response);
+      return;
     }
 
     const response: GetTableResponse = {
@@ -58,7 +59,7 @@ router.get('/:id', (req: Request, res: Response) => {
 });
 
 // 새 테이블 생성
-router.post('/', (req: Request, res: Response) => {
+router.post('/', (req: Request, res: Response): void => {
   try {
     const { name, csvData } = req.body as CreateTableRequest;
 
@@ -67,7 +68,8 @@ router.post('/', (req: Request, res: Response) => {
         success: false,
         error: '이름과 CSV 데이터가 필요합니다',
       };
-      return res.status(400).json(response);
+      res.status(400).json(response);
+      return;
     }
 
     const rows = parseCSV(csvData);
@@ -76,7 +78,8 @@ router.post('/', (req: Request, res: Response) => {
         success: false,
         error: 'CSV 데이터가 비어있습니다',
       };
-      return res.status(400).json(response);
+      res.status(400).json(response);
+      return;
     }
 
     const columns = Object.keys(rows[0]);
@@ -107,7 +110,7 @@ router.post('/', (req: Request, res: Response) => {
 });
 
 // 테이블 삭제
-router.delete('/:id', (req: Request, res: Response) => {
+router.delete('/:id', (req: Request, res: Response): void => {
   try {
     const deleted = storage.deleteTable(req.params.id);
     if (!deleted) {
@@ -115,7 +118,8 @@ router.delete('/:id', (req: Request, res: Response) => {
         success: false,
         error: '테이블을 찾을 수 없습니다',
       };
-      return res.status(404).json(response);
+      res.status(404).json(response);
+      return;
     }
 
     const response: DeleteTableResponse = {
@@ -132,29 +136,30 @@ router.delete('/:id', (req: Request, res: Response) => {
 });
 
 // CSV 다운로드
-router.get('/:id/download', (req: Request, res: Response) => {
+router.get('/:id/download', (req: Request, res: Response): void => {
   try {
     const table = storage.getTable(req.params.id);
     if (!table) {
-      return res.status(404).json({
+      res.status(404).json({
         success: false,
         error: '테이블을 찾을 수 없습니다',
       });
+      return;
     }
 
     const csv = generateCSV(table.rows);
     const filename = `${table.name}.csv`;
-    
+
     // UTF-8 BOM 추가 (엑셀에서 한글 깨짐 방지)
     const csvWithBOM = '\uFEFF' + csv;
-    
+
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader(
       'Content-Disposition',
       `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`
     );
     res.send(csvWithBOM);
-    
+
     console.log(`📥 CSV 다운로드: ${filename}`);
   } catch (error) {
     console.error('CSV 다운로드 오류:', error);

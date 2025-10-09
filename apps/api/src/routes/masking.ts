@@ -7,10 +7,10 @@ import {
 } from '@pii-masking/shared';
 import { maskColumn, unmaskColumn } from '../services/masking';
 
-const router = Router();
+const router: Router = Router();
 
 // 컬럼 마스킹
-router.post('/mask', async (req: Request, res: Response) => {
+router.post('/mask', async (req: Request, res: Response): Promise<void> => {
   try {
     const { tableId, columnName, dataType, description, useAI } =
       req.body as MaskColumnRequest;
@@ -20,7 +20,8 @@ router.post('/mask', async (req: Request, res: Response) => {
         success: false,
         error: '필수 파라미터가 누락되었습니다',
       };
-      return res.status(400).json(response);
+      res.status(400).json(response);
+      return;
     }
 
     const { table, mappingTable } = await maskColumn(
@@ -47,7 +48,7 @@ router.post('/mask', async (req: Request, res: Response) => {
 });
 
 // 컬럼 복호화
-router.post('/unmask', (req: Request, res: Response) => {
+router.post('/unmask', (req: Request, res: Response): void => {
   try {
     const { tableId, columnName } = req.body as UnmaskColumnRequest;
 
@@ -56,7 +57,8 @@ router.post('/unmask', (req: Request, res: Response) => {
         success: false,
         error: '필수 파라미터가 누락되었습니다',
       };
-      return res.status(400).json(response);
+      res.status(400).json(response);
+      return;
     }
 
     const table = unmaskColumn(tableId, columnName);
