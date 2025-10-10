@@ -84,31 +84,27 @@ function createGptClient(): { client: AxiosInstance; isCustomApi: boolean } | nu
   return { client, isCustomApi };
 }
 
-export async function generateMockData(
+// 단일 배치를 처리하는 헬퍼 함수
+async function generateMockDataBatch(
+  gptClient: AxiosInstance,
+  isCustomApi: boolean,
   dataType: DataType,
   description: string,
-  originalValues: string[]
+  batchValues: string[],
+  batchIndex: number,
+  startIndex: number
 ): Promise<string[]> {
-  const gptClientInfo = createGptClient();
+  const count = batchValues.length;
+  const batchLabel = `배치 #${batchIndex + 1}`;
 
-  const count = originalValues.length;
-
-  if (!gptClientInfo) {
-    console.warn('⚠️  OpenAI API 키가 설정되지 않았습니다. 더미 데이터를 사용합니다.');
-    console.warn('   API 키를 설정하려면: apps/api/.env 파일에 OPENAI_API_KEY를 추가하세요.');
-    return generateDummyData(dataType, count);
-  }
-
-  const { client: gptClient, isCustomApi } = gptClientInfo;
-
-  console.log(`🤖 OpenAI GPT를 사용하여 ${count}개의 ${dataType} 데이터 마스킹 중...`);
-  console.log(`\n📝 원본 데이터:`);
-  originalValues.forEach((val, idx) => {
-    console.log(`   [${idx + 1}] ${val}`);
+  console.log(`\n🔹 ${batchLabel} 시작: ${count}개 항목 (인덱스 ${startIndex + 1}~${startIndex + count})`);
+  console.log(`📝 ${batchLabel} 원본 데이터:`);
+  batchValues.forEach((val, idx) => {
+    console.log(`   [${startIndex + idx + 1}] ${val}`);
   });
 
   try {
-    const originalDataList = originalValues.map((val, idx) => `${idx + 1}. ${val}`).join('\n');
+    const originalDataList = batchValues.map((val, idx) => `${idx + 1}. ${val}`).join('\n');
 
     const prompt = `다음은 개인정보가 포함된 원본 데이터입니다. 각 데이터를 마스킹해주세요.
 
@@ -151,7 +147,6 @@ ${originalDataList}
       model: 'gpt-4o',
       messages,
       temperature: 0.8,
-      // max_tokens: 1000,
       response_format: {
         type: 'json_schema',
         json_schema: {
@@ -162,25 +157,18 @@ ${originalDataList}
       }
     };
 
-    console.log('\n📋 사용된 JSON Schema:', JSON.stringify(MaskedDataJsonSchema, null, 2));
-
     const response = await gptClient.post<GptResponse | string>('', requestBody);
 
     // 커스텀 API 여부에 따라 응답 파싱 방식 결정
     let content = '';
     if (isCustomApi) {
-      // 커스텀 GPT API: response.data가 직접 문자열
       content = typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
-      console.log('📦 커스텀 GPT API 응답 (문자열 형식)');
     } else {
-      // 표준 OpenAI API: response.data.choices[0].message.content
       content = (response.data as GptResponse).choices?.[0]?.message?.content || '';
-      console.log('📦 표준 OpenAI API 응답 (JSON 형식)');
     }
 
-    console.log('\n🔍 원본 응답 (처음 500자):');
-    console.log(content.substring(0, 500));
-    console.log(`\n📏 전체 응답 길이: ${content.length}자`);
+    console.log(`\n🔍 ${batchLabel} 응답 (처음 300자):`);
+    console.log(content.substring(0, 300));
 
     // Zod로 검증 및 파싱
     let lines: string[] = [];
@@ -188,40 +176,35 @@ ${originalDataList}
       const parsed = JSON.parse(content);
       const validated = MaskedDataSchema.parse(parsed);
       lines = validated.masked_values;
-      console.log(`✅ Zod 검증 성공: ${lines.length}개 항목 추출`);
+      console.log(`✅ ${batchLabel} Zod 검증 성공: ${lines.length}개 항목 추출`);
     } catch (parseError) {
-      console.warn('⚠️  Zod 검증 실패, 폴백 파싱 시도');
-      console.warn('   검증 오류:', (parseError as Error).message);
+      console.warn(`⚠️  ${batchLabel} Zod 검증 실패, 폴백 파싱 시도`);
 
-      // 폴백 1: 배열 형식 시도
       try {
         const parsed = JSON.parse(content);
         if (Array.isArray(parsed)) {
           lines = parsed;
-          console.log(`📊 배열 형식 파싱 성공: ${lines.length}개 항목`);
+          console.log(`📊 ${batchLabel} 배열 형식 파싱 성공: ${lines.length}개 항목`);
         } else {
           throw new Error('배열 형식이 아님');
         }
       } catch {
-        // 폴백 2: 줄바꿈 방식
         lines = content
           .split('\n')
           .map(line => line.trim())
           .filter(line => line.length > 0);
-        console.log(`📊 줄바꿈 파싱 결과: ${lines.length}개 라인`);
+        console.log(`📊 ${batchLabel} 줄바꿈 파싱 결과: ${lines.length}개 라인`);
       }
     }
 
-    console.log(`✅ OpenAI가 ${lines.length}개의 데이터를 생성했습니다.`);
-    console.log(`\n🎭 마스킹된 데이터:`);
+    console.log(`\n🎭 ${batchLabel} 마스킹된 데이터:`);
     lines.forEach((val, idx) => {
-      console.log(`   [${idx + 1}] ${val}`);
+      console.log(`   [${startIndex + idx + 1}] ${val}`);
     });
 
     // 요청한 개수만큼 반환
     if (lines.length < count) {
-      // 부족한 경우 더미 데이터로 채움
-      console.warn(`⚠️  요청한 ${count}개보다 ${lines.length}개만 생성됨. 나머지는 더미 데이터로 채웁니다.`);
+      console.warn(`⚠️  ${batchLabel}: 요청한 ${count}개보다 ${lines.length}개만 생성됨. 나머지는 더미 데이터로 채웁니다.`);
       const remaining = count - lines.length;
       const dummyData = generateDummyData(dataType, remaining);
       return [...lines, ...dummyData];
@@ -229,18 +212,67 @@ ${originalDataList}
 
     return lines.slice(0, count);
   } catch (error) {
-    console.error('❌ OpenAI API 오류:', error);
+    console.error(`❌ ${batchLabel} OpenAI API 오류:`, error);
     if (axios.isAxiosError(error)) {
       console.error('   상태 코드:', error.response?.status);
       console.error('   응답 데이터:', JSON.stringify(error.response?.data, null, 2));
-      console.error('   요청 URL:', error.config?.url);
-      console.error('   요청 헤더:', JSON.stringify(error.config?.headers, null, 2));
-    } else if (error instanceof Error) {
+    }
+    console.warn(`   ${batchLabel} 더미 데이터로 대체합니다.`);
+    return generateDummyData(dataType, count);
+  }
+}
+
+export async function generateMockData(
+  dataType: DataType,
+  description: string,
+  originalValues: string[]
+): Promise<string[]> {
+  const gptClientInfo = createGptClient();
+
+  const count = originalValues.length;
+
+  if (!gptClientInfo) {
+    console.warn('⚠️  OpenAI API 키가 설정되지 않았습니다. 더미 데이터를 사용합니다.');
+    console.warn('   API 키를 설정하려면: apps/api/.env 파일에 OPENAI_API_KEY를 추가하세요.');
+    return generateDummyData(dataType, count);
+  }
+
+  const { client: gptClient, isCustomApi } = gptClientInfo;
+
+  console.log(`\n🤖 OpenAI GPT를 사용하여 ${count}개의 ${dataType} 데이터 마스킹 중...`);
+  console.log(`⚡ 병렬 처리 모드: 데이터를 2개 배치로 나눠서 처리합니다.`);
+
+  try {
+    // 데이터를 절반으로 나누기
+    const midPoint = Math.ceil(count / 2);
+    const firstHalf = originalValues.slice(0, midPoint);
+    const secondHalf = originalValues.slice(midPoint);
+
+    console.log(`\n📦 배치 분할 완료:`);
+    console.log(`   배치 #1: ${firstHalf.length}개 항목 (1~${midPoint})`);
+    console.log(`   배치 #2: ${secondHalf.length}개 항목 (${midPoint + 1}~${count})`);
+
+    // 두 배치를 병렬로 처리
+    const [firstResults, secondResults] = await Promise.all([
+      generateMockDataBatch(gptClient, isCustomApi, dataType, description, firstHalf, 0, 0),
+      generateMockDataBatch(gptClient, isCustomApi, dataType, description, secondHalf, 1, midPoint)
+    ]);
+
+    // 결과 취합
+    const allResults = [...firstResults, ...secondResults];
+
+    console.log(`\n✅ 병렬 처리 완료! 총 ${allResults.length}개의 마스킹된 데이터를 생성했습니다.`);
+    console.log(`   배치 #1: ${firstResults.length}개`);
+    console.log(`   배치 #2: ${secondResults.length}개`);
+
+    return allResults;
+  } catch (error) {
+    console.error('❌ 병렬 처리 중 오류 발생:', error);
+    if (error instanceof Error) {
       console.error('   오류 메시지:', error.message);
       console.error('   스택 트레이스:', error.stack);
     }
     console.warn('   더미 데이터로 대체합니다.');
-    // 오류 발생 시 더미 데이터 반환
     return generateDummyData(dataType, count);
   }
 }
